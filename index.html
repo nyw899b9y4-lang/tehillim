@@ -2489,7 +2489,7 @@ box.innerHTML=`<h3>🎙 Aufnahme Wort für Wort</h3>
 <button type="button" class="go" id="rcPlay" disabled>▶ Abspielen</button>
 <button type="button" id="rcRate" disabled>1×</button>
 <button type="button" id="rcRep" aria-pressed="false" disabled>×1</button></div>
-<div class="row"><button type="button" id="rcExp" disabled>⤓ Exportieren</button>
+<div class="row"><button type="button" class="go" id="rcShare" disabled>📤 Senden (WhatsApp …)</button><button type="button" id="rcExp" disabled>⤓ Exportieren</button>
 <label class="fl">⤒ Importieren<input type="file" id="rcImp" accept=".json,application/json" hidden></label>
 <button type="button" id="rcRen" disabled>Umbenennen</button>
 <button type="button" id="rcDel" disabled>Löschen</button></div>
@@ -2510,7 +2510,7 @@ async function refresh(sel){try{takes=(await all()).sort((a,b)=>b.date-a.date)}c
   choose(sel||(cur&&takes.some(t=>t.id===cur.id)?cur.id:(takes[0]&&takes[0].id)))}
 function choose(id){cur=takes.find(t=>t.id===id)||null;$("rcSel").value=cur?cur.id:"";if(url){URL.revokeObjectURL(url);url=null}
   if(cur){url=URL.createObjectURL(cur.blob);au.src=url}
-  ["rcPlay","rcRate","rcRep","rcExp"].forEach(k=>$(k).disabled=!cur);$("rcRen").disabled=$("rcDel").disabled=!cur||cur.id==="bundled";
+  ["rcPlay","rcRate","rcRep","rcExp","rcShare"].forEach(k=>$(k).disabled=!cur);$("rcRen").disabled=$("rcDel").disabled=!cur||cur.id==="bundled";
   document.body.classList.toggle("rc-on",!!cur);
   st(cur?`${cur.marks.length} von ${words().length} Wörtern markiert · ${fmt(cur.end)} – Wort antippen spielt es ab.`:"Aufnahme starten: Der Rabbiner liest, du tippst bei jedem Wortbeginn auf „Jetzt beginnt dieses Wort“ (oder Leertaste).")}
 $("rcSel").addEventListener("change",e=>choose(e.target.value));
@@ -2530,7 +2530,7 @@ $("rcStart").addEventListener("click",async()=>{
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
   rec.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());const end=rec._end;const blob=new Blob(chunks,{type:rec.mimeType||mime||"audio/webm"});
     const t={id:"t"+Date.now(),name:"Aufnahme "+new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}),date:Date.now(),mime:blob.type,blob,marks:marks.slice(),end};
-    try{await put(t);await refresh(t.id);st(`Gespeichert (nur auf diesem Gerät): ${t.marks.length} Wörter, ${fmt(end)}. Zum Weitergeben „Exportieren“.`)}catch(e){takes.unshift(t);choose(t.id);st("Gespeichert nur bis zum Neuladen ("+e+"). Bitte gleich exportieren.")}};
+    try{await put(t);await refresh(t.id);st(`Gespeichert (nur auf diesem Gerät): ${t.marks.length} Wörter, ${fmt(end)}. Jetzt mit „📤 Senden“ verschicken, z. B. per WhatsApp an Viktor.`)}catch(e){takes.unshift(t);choose(t.id);st("Gespeichert nur bis zum Neuladen ("+e+"). Bitte gleich exportieren.")}};
   au.pause();rec.start(1000);t0=performance.now();box.classList.add("recording");clearInterval(timer);timer=setInterval(()=>{$("rcInfo").textContent=$("rcInfo").textContent.replace(/läuft .*/,"läuft "+fmt(now()))},500);showNow()});
 function next(){if(!rec||rec.state!=="recording")return;if(marks.length<words().length){marks.push(+now().toFixed(2));showNow()}}
 $("rcNext").addEventListener("click",next);
@@ -2558,7 +2558,11 @@ $("rcRate").addEventListener("click",()=>{const r=au.playbackRate===1?0.8:au.pla
 $("rcRep").addEventListener("click",()=>{reps=reps===1?3:1;$("rcRep").textContent="×"+reps;$("rcRep").setAttribute("aria-pressed",reps>1)});
 // ---- Export / Import / Verwalten ----
 const b64=blob=>new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(String(fr.result).split(",")[1]);fr.readAsDataURL(blob)});
-$("rcExp").addEventListener("click",async()=>{if(!cur)return;const j={app:"tehillim-al-hamita",name:cur.name,date:cur.date,mime:cur.mime,marks:cur.marks,end:cur.end,audio:await b64(cur.blob)};
+async function pack(){return JSON.stringify({app:"tehillim-al-hamita",name:cur.name,date:cur.date,mime:cur.mime,marks:cur.marks,end:cur.end,audio:await b64(cur.blob)})}
+$("rcShare").addEventListener("click",async()=>{if(!cur)return;try{const f=new File([await pack()],"al-hamita-aufnahme.json",{type:"application/json"});
+  if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:"Al ha-Mita – Aufnahme",text:"Aufnahme für die Tehillim-Seite: "+cur.name});st("Gesendet.")}else{$("rcExp").click();st("Teilen geht in diesem Browser nicht – die Datei wurde heruntergeladen. Bitte als Anhang verschicken.")}}
+  catch(e){if(e&&e.name==="AbortError")return;st("Senden fehlgeschlagen ("+(e.name||e)+"). Bitte „Exportieren“ und als Anhang verschicken.")}});
+$("rcExp").addEventListener("click",async()=>{if(!cur)return;const j=JSON.parse(await pack());
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(j)],{type:"application/json"}));a.download="al-hamita-aufnahme.json";document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)});
 function fromJson(j,id){const bin=atob(j.audio),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
   return {id:id||"t"+Date.now(),name:j.name||"Importiert",date:j.date||Date.now(),mime:j.mime,blob:new Blob([u],{type:j.mime||"audio/webm"}),marks:(j.marks||[]).map(Number),end:+j.end||0}}
@@ -2570,4 +2574,7 @@ $("rcRen").addEventListener("click",()=>{if(!cur||cur.id==="bundled")return;cons
 // mitgelieferte Aufnahme (rec/al-hamita.json im Repository), falls vorhanden
 fetch("rec/al-hamita.json").then(r=>r.ok?r.json():null).then(j=>{if(j){window._rcBundled=Object.assign(fromJson(j,"bundled"),{name:(j.name||"Rabbiner")+" (mitgeliefert)"})}}).catch(()=>{}).finally(()=>refresh());
 })();
+</script>
+<script>
+(function(){if(!/^#aufnahme/.test(location.hash))return;const b=document.querySelector('button[data-p="900"]');if(b){b.click();setTimeout(()=>{const r=document.querySelector(".rc");if(r)r.scrollIntoView({block:"start"})},300)}})();
 </script>
