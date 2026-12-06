@@ -880,7 +880,7 @@ function toggleAudio(on){
 }
 document.getElementById("tAudio").addEventListener("click",()=>toggleAudio());
 // Laden: zuerst lokal, dann Datenbank (gewinnt)
-["shmuelof","aleppo","adler","chabad","trax","wa"].forEach(vk=>{allClips[vk]=loadLocal(vk)});
+["shmuelof","aleppo","adler","chabad","trax","wa"].forEach(vk=>{allClips[vk]=Object.assign({},allClips[vk],loadLocal(vk))});
 document.getElementById("vo_shmuelof").addEventListener("click",()=>setVoice("shmuelof"));
 document.getElementById("vo_adler").addEventListener("click",()=>setVoice("adler"));document.getElementById("vo_aleppo").addEventListener("click",()=>setVoice("aleppo"));document.getElementById("vo_chabad").addEventListener("click",()=>setVoice("chabad"));document.getElementById("vo_trax").addEventListener("click",()=>setVoice("trax"));document.getElementById("vo_wa").addEventListener("click",()=>setVoice("wa"));
 setVoice(["adler","aleppo","chabad","trax","wa"].includes(store.get("voice"))?store.get("voice"):"shmuelof");
