@@ -2450,3 +2450,124 @@ try{if(window.OWN&&OWN.cur&&OWN.cur.layout==="tafel")OWN.choose(OWN.cur.id)}catc
 .tabs button.t1{font-weight:700}
 @media (max-width:620px){.tabs button,.tabs button.t1{font-size:.7rem!important;padding:6px 1px 5px!important;letter-spacing:-.01em}}
 </style>
+<style>
+/* Aufnahme Wort für Wort – Reiter „Vor dem Schlafen“ */
+.rc{margin:6px 0 14px;padding:12px;border:1px solid var(--line,#d5dbe5);border-radius:12px;background:var(--paper,#fff)}
+.rc h3{margin:0 0 8px;font-size:1rem}
+.rc .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0}
+.rc button,.rc select,.rc label.fl{font:inherit;font-size:.9rem;min-height:40px;padding:0 12px;border-radius:999px;border:1px solid var(--line,#ccd3df);background:var(--paper,#fff);color:var(--ink,#1b2230);cursor:pointer}
+.rc button.pri{background:#b3261e;border-color:#b3261e;color:#fff;font-weight:700}
+.rc button.go{background:var(--techelet,#1f4e8c);border-color:var(--techelet,#1f4e8c);color:#fff;font-weight:700}
+.rc button:disabled{opacity:.45;cursor:default}
+.rc .st2{font-size:.85rem;color:var(--muted,#5b6575);min-height:1.2em}
+.rc .big{display:none;margin:8px 0;text-align:center}
+.rc.recording .big{display:block}
+.rc.recording{position:sticky;top:calc(env(safe-area-inset-top,0px) + 66px);z-index:8;box-shadow:0 8px 24px rgb(0 0 0/.18)}
+.rc.recording .row:not(.big .row),.rc.recording h3,.rc.recording .st2{display:none}
+.p900 .w.rcdone .hw{opacity:.45}
+.rc .big .now{font-family:var(--heb);font-size:2.4rem;line-height:1.3}
+.rc .big .nx{font-size:.85rem;color:var(--muted,#5b6575)}
+.rc .big button.next{width:100%;min-height:72px;font-size:1.2rem;border-radius:14px;margin-top:6px}
+.rc .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#b3261e;margin-right:6px;animation:rcb 1s infinite}
+@keyframes rcb{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.rc .dot{animation:none}}
+.p900 .w.rcnow{outline:3px solid #b3261e;outline-offset:2px;border-radius:6px}
+.p900 .w.rcdone .hw{color:var(--muted,#7a8494)}
+.p900 .w.rcplay{background:var(--gras,#2e7d32);border-radius:6px}
+.p900 .w.rcplay .hw,.p900 .w.rcplay .ph{color:#fff!important}
+body.rc-on .p900 .w{cursor:pointer}
+</style>
+<script>
+(function(){
+const first=document.querySelector(".st.p900");if(!first)return;
+const words=()=>[...document.querySelectorAll(".v.p900 .w")];
+const heOf=w=>(w.querySelector(".hw")||w).textContent.trim();
+const box=document.createElement("div");box.className="rc p900";
+box.innerHTML=`<h3>🎙 Aufnahme Wort für Wort</h3>
+<div class="row"><button type="button" class="pri" id="rcStart">● Aufnahme starten</button>
+<select id="rcSel" aria-label="Aufnahme wählen"></select>
+<button type="button" class="go" id="rcPlay" disabled>▶ Abspielen</button>
+<button type="button" id="rcRate" disabled>1×</button>
+<button type="button" id="rcRep" aria-pressed="false" disabled>×1</button></div>
+<div class="row"><button type="button" id="rcExp" disabled>⤓ Exportieren</button>
+<label class="fl">⤒ Importieren<input type="file" id="rcImp" accept=".json,application/json" hidden></label>
+<button type="button" id="rcRen" disabled>Umbenennen</button>
+<button type="button" id="rcDel" disabled>Löschen</button></div>
+<div class="big"><div class="nx" id="rcInfo"></div><div class="now" lang="he" dir="rtl" id="rcNow"></div>
+<button type="button" class="go next" id="rcNext">Jetzt beginnt dieses Wort ›</button>
+<div class="row" style="justify-content:center"><button type="button" id="rcBack">‹ Zurück</button><button type="button" class="pri" id="rcStop">■ Fertig</button></div></div>
+<div class="st2" id="rcSt"></div>`;
+first.parentNode.insertBefore(box,first);
+const $=id=>document.getElementById(id),st=t=>$("rcSt").textContent=t;
+// ---- Speicher (IndexedDB, nur auf diesem Gerät) ----
+let dbp=null;function db(){if(!dbp)dbp=new Promise((res,rej)=>{const r=indexedDB.open("tehillim-rec",1);r.onupgradeneeded=()=>r.result.createObjectStore("takes",{keyPath:"id"});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});return dbp}
+async function tx(mode,fn){const d=await db();return new Promise((res,rej)=>{const t=d.transaction("takes",mode);const s=t.objectStore("takes");const q=fn(s);t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error)})}
+const all=()=>tx("readonly",s=>s.getAll()),put=x=>tx("readwrite",s=>s.put(x)),del=id=>tx("readwrite",s=>s.delete(id));
+let takes=[],cur=null,url=null;const au=new Audio();au.preload="auto";
+async function refresh(sel){try{takes=(await all()).sort((a,b)=>b.date-a.date)}catch(e){takes=[]}
+  if(window._rcBundled&&!takes.some(t=>t.id==="bundled"))takes.push(window._rcBundled);
+  const S=$("rcSel");S.innerHTML="";if(!takes.length){S.add(new Option("– noch keine Aufnahme –",""));S.disabled=true}else{S.disabled=false;takes.forEach(t=>S.add(new Option(t.name+" · "+new Date(t.date).toLocaleDateString("de-DE"),t.id)))}
+  choose(sel||(cur&&takes.some(t=>t.id===cur.id)?cur.id:(takes[0]&&takes[0].id)))}
+function choose(id){cur=takes.find(t=>t.id===id)||null;$("rcSel").value=cur?cur.id:"";if(url){URL.revokeObjectURL(url);url=null}
+  if(cur){url=URL.createObjectURL(cur.blob);au.src=url}
+  ["rcPlay","rcRate","rcRep","rcExp"].forEach(k=>$(k).disabled=!cur);$("rcRen").disabled=$("rcDel").disabled=!cur||cur.id==="bundled";
+  document.body.classList.toggle("rc-on",!!cur);
+  st(cur?`${cur.marks.length} von ${words().length} Wörtern markiert · ${fmt(cur.end)} – Wort antippen spielt es ab.`:"Aufnahme starten: Der Rabbiner liest, du tippst bei jedem Wortbeginn auf „Jetzt beginnt dieses Wort“ (oder Leertaste).")}
+$("rcSel").addEventListener("change",e=>choose(e.target.value));
+const fmt=t=>{t=Math.max(0,t||0);const m=Math.floor(t/60),s=Math.floor(t%60);return m+":"+(s<10?"0":"")+s};
+// ---- Aufnahme ----
+let rec=null,chunks=[],t0=0,marks=[],timer=0,stream=null;
+function pickMime(){const c=["audio/webm;codecs=opus","audio/mp4","audio/webm","audio/ogg;codecs=opus"];for(const m of c)try{if(MediaRecorder.isTypeSupported(m))return m}catch(e){}return ""}
+const now=()=>(performance.now()-t0)/1000;
+function showNow(){const W=words();W.forEach((w,i)=>{w.classList.toggle("rcnow",i===marks.length);w.classList.toggle("rcdone",i<marks.length)});
+  const w=W[marks.length];$("rcNow").textContent=w?heOf(w):"— Ende —";$("rcNext").disabled=!w;
+  $("rcInfo").textContent=`Wort ${Math.min(marks.length+1,W.length)} von ${W.length} · Aufnahme läuft ${fmt(now())}`;
+  if(w)w.scrollIntoView({block:"center",behavior:"smooth"})}
+$("rcStart").addEventListener("click",async()=>{
+  if(!navigator.mediaDevices||!window.MediaRecorder){st("Dieser Browser kann hier nicht aufnehmen.");return}
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:true}})}catch(e){st("Kein Zugriff aufs Mikrofon ("+(e.name||e)+"). Bitte im Browser erlauben.");return}
+  const mime=pickMime();chunks=[];marks=[];rec=new MediaRecorder(stream,mime?{mimeType:mime}:{});
+  rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+  rec.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());const end=rec._end;const blob=new Blob(chunks,{type:rec.mimeType||mime||"audio/webm"});
+    const t={id:"t"+Date.now(),name:"Aufnahme "+new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}),date:Date.now(),mime:blob.type,blob,marks:marks.slice(),end};
+    try{await put(t);await refresh(t.id);st(`Gespeichert (nur auf diesem Gerät): ${t.marks.length} Wörter, ${fmt(end)}. Zum Weitergeben „Exportieren“.`)}catch(e){takes.unshift(t);choose(t.id);st("Gespeichert nur bis zum Neuladen ("+e+"). Bitte gleich exportieren.")}};
+  au.pause();rec.start(1000);t0=performance.now();box.classList.add("recording");clearInterval(timer);timer=setInterval(()=>{$("rcInfo").textContent=$("rcInfo").textContent.replace(/läuft .*/,"läuft "+fmt(now()))},500);showNow()});
+function next(){if(!rec||rec.state!=="recording")return;if(marks.length<words().length){marks.push(+now().toFixed(2));showNow()}}
+$("rcNext").addEventListener("click",next);
+$("rcBack").addEventListener("click",()=>{if(marks.length){marks.pop();showNow()}});
+$("rcStop").addEventListener("click",()=>{if(!rec)return;rec._end=+now().toFixed(2);clearInterval(timer);box.classList.remove("recording");words().forEach(w=>w.classList.remove("rcnow","rcdone"));rec.stop()});
+document.addEventListener("keydown",e=>{if(!box.classList.contains("recording"))return;if(e.key===" "||e.key==="ArrowLeft"){e.preventDefault();next()}else if(e.key==="Backspace"){e.preventDefault();$("rcBack").click()}});
+// während der Aufnahme: Wort antippen = dieses Wort beginnt jetzt
+document.addEventListener("click",e=>{const w=e.target.closest&&e.target.closest(".v.p900 .w");if(!w)return;
+  const W=words(),i=W.indexOf(w);
+  if(box.classList.contains("recording")){e.stopPropagation();if(i>=marks.length){while(marks.length<i)marks.push(+now().toFixed(2));marks.push(+now().toFixed(2));showNow()}return}
+  if(cur&&i>=0&&i<cur.marks.length)playRange(i,i+1)},true);
+// ---- Wiedergabe ----
+let stopAt=null,raf=0,reps=1,left=0,rng=null;
+const segEnd=i=>i<cur.marks.length?cur.marks[i]:cur.end;
+function playRange(a,b){rng=[a,b];left=reps;go()}
+function go(){if(!cur)return;au.currentTime=Math.max(0,cur.marks[rng[0]]-0.05);stopAt=segEnd(rng[1])+0.05;au.play().catch(e=>st("Wiedergabe blockiert: "+e.name));tick()}
+function tick(){cancelAnimationFrame(raf);const W=words();const f=()=>{const t=au.currentTime;let k=-1;for(let i=0;i<cur.marks.length;i++){if(t>=cur.marks[i]&&t<segEnd(i+1))k=i}
+  W.forEach((w,i)=>w.classList.toggle("rcplay",i===k&&!au.paused));
+  if(stopAt!=null&&t>=stopAt){if(--left>0){au.currentTime=Math.max(0,cur.marks[rng[0]]-0.05)}else{au.pause();stopAt=null;W.forEach(w=>w.classList.remove("rcplay"));$("rcPlay").textContent="▶ Abspielen";return}}
+  if(!au.paused)raf=requestAnimationFrame(f)};raf=requestAnimationFrame(f)}
+au.addEventListener("pause",()=>{if(stopAt==null)$("rcPlay").textContent="▶ Abspielen"});
+$("rcPlay").addEventListener("click",()=>{if(!cur)return;if(!au.paused){au.pause();stopAt=null;words().forEach(w=>w.classList.remove("rcplay"));$("rcPlay").textContent="▶ Abspielen";return}
+  if(!cur.marks.length){au.currentTime=0;au.play();return}playRange(0,cur.marks.length);$("rcPlay").textContent="⏸ Stopp"});
+$("rcRate").addEventListener("click",()=>{const r=au.playbackRate===1?0.8:au.playbackRate===0.8?0.65:1;au.playbackRate=r;$("rcRate").textContent=String(r).replace(".",",")+"×"});
+$("rcRep").addEventListener("click",()=>{reps=reps===1?3:1;$("rcRep").textContent="×"+reps;$("rcRep").setAttribute("aria-pressed",reps>1)});
+// ---- Export / Import / Verwalten ----
+const b64=blob=>new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(String(fr.result).split(",")[1]);fr.readAsDataURL(blob)});
+$("rcExp").addEventListener("click",async()=>{if(!cur)return;const j={app:"tehillim-al-hamita",name:cur.name,date:cur.date,mime:cur.mime,marks:cur.marks,end:cur.end,audio:await b64(cur.blob)};
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(j)],{type:"application/json"}));a.download="al-hamita-aufnahme.json";document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)});
+function fromJson(j,id){const bin=atob(j.audio),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+  return {id:id||"t"+Date.now(),name:j.name||"Importiert",date:j.date||Date.now(),mime:j.mime,blob:new Blob([u],{type:j.mime||"audio/webm"}),marks:(j.marks||[]).map(Number),end:+j.end||0}}
+$("rcImp").addEventListener("change",async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;try{const t=fromJson(JSON.parse(await f.text()));await put(t);await refresh(t.id);st("Importiert: "+t.name)}catch(x){st("Import fehlgeschlagen: "+(x.message||x))}e.target.value=""});
+$("rcDel").addEventListener("click",()=>{if(!cur||cur.id==="bundled")return;const b=$("rcDel");if(b.dataset.ask!=="1"){b.dataset.ask="1";b.textContent="Wirklich löschen?";setTimeout(()=>{b.dataset.ask="";b.textContent="Löschen"},3000);return}
+  b.dataset.ask="";b.textContent="Löschen";del(cur.id).then(()=>{cur=null;refresh()})});
+$("rcRen").addEventListener("click",()=>{if(!cur||cur.id==="bundled")return;const S=$("rcSel");const inp=document.createElement("input");inp.value=cur.name;inp.style.cssText="font:inherit;min-height:40px;padding:0 10px;border-radius:999px;border:1px solid #ccd3df";S.replaceWith(inp);inp.focus();inp.select();
+  const done=async()=>{const n=inp.value.trim();inp.replaceWith(S);if(n){cur.name=n;await put(cur);refresh(cur.id)}};inp.addEventListener("blur",done,{once:true});inp.addEventListener("keydown",k=>{if(k.key==="Enter")inp.blur()})});
+// mitgelieferte Aufnahme (rec/al-hamita.json im Repository), falls vorhanden
+fetch("rec/al-hamita.json").then(r=>r.ok?r.json():null).then(j=>{if(j){window._rcBundled=Object.assign(fromJson(j,"bundled"),{name:(j.name||"Rabbiner")+" (mitgeliefert)"})}}).catch(()=>{}).finally(()=>refresh());
+})();
+</script>
